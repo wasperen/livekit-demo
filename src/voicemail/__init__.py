@@ -9,7 +9,7 @@ or behind SIP later, without code changes.
     uv run src/agent.py dev              # connect to LIVEKIT_URL (e.g. ws://localhost:7880)
 
 Configuration comes only from the process environment (LIVEKIT_*,
-OPENAI_BASE_URL, OPENAI_API_KEY, LLM_MODEL, SPEECH_PROVIDER and the ELEVEN_*, MISTRAL_* or AZURE_* speech settings). The app never reads .env files itself.
+LLM_PROVIDER with OPENAI_* or ANTHROPIC_API_KEY, LLM_MODEL, SPEECH_PROVIDER and the ELEVEN_*, MISTRAL_* or AZURE_* speech settings). The app never reads .env files itself.
 Every run writes its log as JSON lines to logs/agent.log.
 
 Flow control is split between prompt and code: the LLM runs the conversation, including reading name and number

@@ -14,13 +14,15 @@ from pathlib import Path
 import pytest
 from livekit.agents import AgentSession, llm
 from livekit.agents.voice.run_result import RunResult
-from livekit.plugins import openai
 
+from voicebot.models import llm_provider
 from voicemail import store
 from voicemail.agent import Voicemail
+from voicemail.llm import conversation_llm
 from voicemail.phrases import GREETING
 
 ENV_FILE = Path(__file__).parents[2] / ".env.local"
+KEYS = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
 
 
 def _load_env() -> None:
@@ -29,7 +31,8 @@ def _load_env() -> None:
     for line in ENV_FILE.read_text().splitlines():
         key, sep, value = line.partition("=")
         if sep and not key.lstrip().startswith("#") and value:
-            os.environ.setdefault(key.strip(), value.strip())
+            # A quoted value (a path with spaces) loses its quotes, as with `uv run --env-file`
+            os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
 
 
 _load_env()
@@ -51,8 +54,8 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     for item in items:
         if item.path.is_relative_to(HERE):
             item.add_marker(pytest.mark.scenario)
-            if not os.environ.get("LLM_MODEL"):
-                item.add_marker(pytest.mark.skip(reason="no LLM_MODEL: set up .env.local"))
+            if not os.environ.get(KEYS.get(llm_provider(), "")):
+                item.add_marker(pytest.mark.skip(reason="no API key for LLM_PROVIDER: set up .env.local"))
 
 
 def history(*lines: tuple[str, str]) -> llm.ChatContext:
@@ -98,7 +101,7 @@ async def call(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator
     sessions: list[AgentSession] = []
 
     async def start(chat_ctx: llm.ChatContext) -> Call:
-        session = AgentSession(llm=openai.LLM(model=os.environ["LLM_MODEL"], temperature=0.3))
+        session = AgentSession(llm=conversation_llm())
         sessions.append(session)
         agent = Voicemail(chat_ctx=chat_ctx)
         await session.start(agent)

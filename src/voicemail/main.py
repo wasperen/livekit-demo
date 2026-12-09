@@ -1,16 +1,19 @@
 """The voicemail's LiveKit worker: speech, model and turn-taking settings, and the start of each call."""
 
 import asyncio
+import json
 import os
 from pathlib import Path
 
 from livekit.agents import AgentServer, APIConnectOptions, JobContext, UserStateChangedEvent, inference
 from livekit.agents.voice.agent_session import AgentSession, SessionConnectOptions
-from livekit.plugins import openai, silero
+from livekit.plugins import silero
+from loguru import logger
 
 from voicebot.logs import log_to_file
 from voicebot.turns import end_turn_on_goodbye
 from voicemail.agent import Voicemail
+from voicemail.llm import conversation_llm
 from voicemail.speech import load_speech_plugin, speech
 
 LOG_FILE = Path("logs/agent.log")
@@ -20,7 +23,10 @@ MAX_DELAY = 5.0
 # Plugins register on import, and only on the main thread: the job's entrypoint runs elsewhere
 load_speech_plugin()
 
-server = AgentServer()
+# The worker reports the whole machine's CPU as its load, and livekit-server sends no calls to a worker it thinks is
+# busy: on a laptop with other work going on, no call ever reached the agent. IGNORE_CPU_LOAD=1 reports no load;
+# for local development only, never on a server that takes real calls.
+server = AgentServer(load_fnc=lambda: 0.0) if os.environ.get("IGNORE_CPU_LOAD") == "1" else AgentServer()
 
 
 @server.rtc_session()
@@ -33,7 +39,7 @@ async def entrypoint(ctx: JobContext) -> None:
     session = AgentSession(
         stt=recognition,
         # Qwen on vLLM: OPENAI_BASE_URL=http://<gpu-host>:8000/v1, OPENAI_API_KEY=EMPTY, LLM_MODEL=qwen
-        llm=openai.LLM(model=os.environ["LLM_MODEL"], temperature=0.3),
+        llm=conversation_llm(),
         # A hung LLM request is retried after 4 s of silence from the endpoint, at once, instead of after LiveKit's
         # default 10 s + 2 s pause: one stuck request cost 20 s of silence. Same model, no fallback.
         conn_options=SessionConnectOptions(
@@ -55,6 +61,15 @@ async def entrypoint(ctx: JobContext) -> None:
             "interruption": {"mode": "vad", "min_words": 2},
         },
     )
+
+    async def show(state: dict[str, object]) -> None:
+        # What the call has noted, as an attribute on the agent's participant: a UI in the room reads it live
+        try:
+            await ctx.room.local_participant.set_attributes({"voicemail.state": json.dumps(state, ensure_ascii=False)})
+        except Exception as err:  # noqa: BLE001 - the UI missing an update must never break the call
+            logger.warning("call state not published: {!r}", err)
+
+    agent.on_update = lambda state: asyncio.create_task(show(state))
 
     # A goodbye the turn detector takes for unfinished doesn't wait the full MAX_DELAY
     end_turn_on_goodbye(session, agent, MAX_DELAY)

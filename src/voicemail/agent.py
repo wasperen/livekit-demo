@@ -140,6 +140,7 @@ class Voicemail(VoicemailCall):
             raise ToolError("Het bericht ontbreekt. Vraag de beller waar het over gaat.")
         self.turns_at_note = len(transcript)
         self.pending = {"naam": naam.strip(), "telefoonnummer": number, "bericht": bericht, "dringend": dringend}
+        self.publish("genoteerd", {**self.pending, "naam": self.lang.names.tidy(naam.strip())})
         # A reaction only right after the message: after "ja, klopt" to a read-back it hangs in the air
         just_told = ends_with(transcript, bericht, self.lang)
         reaction = await safe_reaction(reactie, self.lang, self.reaction_check, REACTION_WAIT) if just_told else ""
@@ -191,6 +192,7 @@ class Voicemail(VoicemailCall):
         acknowledgement = ""
         if voorrang_gevraagd and not self.pending["dringend"]:
             self.pending["dringend"] = True
+            self.publish(record=self.pending)
             acknowledgement = NOTED_URGENT_DONE + " "
         await self.finish_call(ctx.session, aanvulling, acknowledgement)
 

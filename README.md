@@ -24,6 +24,29 @@ uv run --env-file .env.local src/agent.py console   # talk to it via laptop mic 
 uv run --env-file .env.local src/agent.py dev       # connect to LIVEKIT_URL (e.g. ws://localhost:7880)
 ```
 
+### Web UI
+
+`web/` is a browser front end (Vite, TypeScript, Tailwind): call the voicemail from the browser and watch the call
+live. It shows the transcript as it is spoken (both sides, with the waveform of the voice under every line), live
+waveforms of both voices, what the agent is doing (listening, thinking, speaking), the fields it has noted (name,
+number, message, addition, urgent, form of address) as they come in, the reply time per turn, and the saved
+messages from `messages.jsonl`. The agent publishes its call state as the participant attribute `voicemail.state`
+(`src/voicemail/exits.py`, `publish`).
+
+Needs a LiveKit server: locally `livekit-server --dev` (keys `devkey` / `secret`, `LIVEKIT_URL=ws://localhost:7880`).
+Three terminals:
+
+```sh
+livekit-server --dev --bind 127.0.0.1
+uv run --env-file .env.local src/agent.py dev
+npm --prefix web install && npm --prefix web run dev     # http://localhost:5173
+```
+
+The dev server hands out LiveKit tokens (`/api/token`) and the saved messages (`/api/messages`), reading
+`.env.local`; the API secret never reaches the browser. On a busy laptop set `IGNORE_CPU_LOAD=1`: the worker reports
+the machine's CPU load and livekit-server sends no calls to a worker it thinks is busy. On Windows behind a company
+proxy that inspects TLS, run `uv run scripts/ca_bundle.py` and point `SSL_CERT_FILE` at the bundle it writes.
+
 Every run writes its log as JSON lines to `logs/agent.log`. Logs and saved messages hold callers' personal data and
 are not committed.
 
@@ -34,12 +57,29 @@ See `.env.example` for every setting.
 | Setting | What |
 |---|---|
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Only for `dev` / `start`, not for `console` |
-| `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `LLM_MODEL` | The LLM, on any OpenAI-compatible endpoint (OVHcloud AI Endpoints by default) |
-| `SIGNAL_MODEL` | Fast model for the yes/no checks (goodbye, form of address, advice); default `LLM_MODEL` |
+| `LLM_PROVIDER` | `openai` (default) or `anthropic`: who runs the language models |
+| `OPENAI_BASE_URL`, `OPENAI_API_KEY` | An OpenAI-compatible endpoint (OVHcloud AI Endpoints by default), for `openai` |
+| `ANTHROPIC_API_KEY` | Claude, for `anthropic` |
+| `LLM_MODEL` | Optional: the model that runs the conversation; empty = the provider's own (below) |
+| `SIGNAL_MODEL` | Optional: fast model for the yes/no checks (goodbye, form of address, advice); empty = `LLM_MODEL` if set, else the provider's own |
+
+Switching provider is one line, `LLM_PROVIDER`: with `LLM_MODEL` and `SIGNAL_MODEL` empty each provider uses its
+own models (`src/voicebot/models.py`). `openai` runs the conversation on `Mistral-Small-3.2-24B-Instruct-2506` and
+the signals on `Meta-Llama-3_3-70B-Instruct` (OVHcloud's names: another OpenAI-compatible endpoint needs
+`LLM_MODEL`); `anthropic` runs both on `claude-sonnet-5-5`.
 | `SPEECH_PROVIDER` | `elevenlabs` (default), `voxtral` (Mistral) or `azure`: who does speech in and out |
 | `ELEVEN_*` | ElevenLabs key, STT and TTS models, voice |
 | `MISTRAL_*` | Mistral key, STT and TTS models, voice |
 | `AZURE_*` | Azure AI Speech key and region, voice |
+
+### Claude
+
+With `LLM_PROVIDER=anthropic` both the conversation and the yes/no signals run on Claude, through LiveKit's
+Anthropic plugin and the Anthropic SDK (`src/voicemail/llm.py`, `src/voicebot/signals.py`). Every request turns
+extended thinking off and asks for low effort (`src/voicebot/models.py`): on a phone line a second of thinking is a
+second of silence. Claude Sonnet 5.5 does this with `thinking: between_tools`; Claude Opus 5.5 can't turn thinking off
+and is slower to answer. No temperature is sent: current Claude models refuse one. The conversation's system prompt
+is cached between turns. All scenario tests pass on Claude Sonnet 5.5; live calls through the web UI worked.
 
 ### Speech providers
 
@@ -86,6 +126,8 @@ detector takes for unfinished ends the turn at once instead of after the 5 s max
 | `src/agent.py` | Entry point |
 | `src/voicemail/` | The voicemail: worker setup (`main.py`), speech providers (`speech/`), agent and tools, prompt (`prompts/nl.md`), fixed phrases, message store |
 | `src/voicebot/` | Generic voice-agent parts: speakable replies, fillers while the LLM is slow, yes/no signals, turn handling, language packs (`locale/`) |
+| `web/` | Browser UI: call the voicemail and watch transcript, waveforms and noted fields live |
+| `scripts/ca_bundle.py` | CA bundle with the Windows certificate store, for a TLS-inspecting proxy |
 | `scripts/filler_samples.py` | Speak filler candidates with the ElevenLabs voice, to compare them by ear |
 | `tests/unit/` | Fast tests, no network |
 | `tests/scenarios/` | Scripted callers against the real prompt and LLM, text only |

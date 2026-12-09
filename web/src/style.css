@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --color-agent: oklch(0.52 0.19 277);
+  --color-agent-soft: oklch(0.95 0.03 277);
+  --color-caller: oklch(0.58 0.13 165);
+  --color-caller-soft: oklch(0.96 0.03 165);
+  --color-urgent: oklch(0.58 0.2 25);
+  --animate-breathe: breathe 2.4s ease-in-out infinite;
+  --animate-spin-slow: spin 2.2s linear infinite;
+  --animate-flash: flash 1.6s ease-out;
+  --animate-rise: rise 0.35s ease-out;
+
+  @keyframes breathe {
+    0%, 100% { transform: scale(1); opacity: 0.55; }
+    50% { transform: scale(1.12); opacity: 0.9; }
+  }
+  @keyframes flash {
+    0% { background-color: oklch(0.93 0.08 95); }
+    100% { background-color: transparent; }
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+
+@layer base {
+  body {
+    @apply bg-stone-100 text-stone-900 antialiased;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border border-stone-200/80 bg-white shadow-[0_1px_2px_rgb(0_0_0/0.04)];
+  }
+  .card-title {
+    @apply text-xs font-semibold uppercase tracking-[0.12em] text-stone-500;
+  }
+  .btn {
+    @apply inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition
+      focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-40;
+  }
+}

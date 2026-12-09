@@ -12,12 +12,14 @@ Both return None for "no answer (yet)": every caller decides what None means for
 
 import asyncio
 import json
-import os
 import time
 from dataclasses import dataclass
 
+from anthropic import AsyncAnthropic
 from loguru import logger
 from openai import AsyncOpenAI
+
+from voicebot.models import llm_provider, quick_claude, signal_model
 
 Answers = dict[str, bool]
 
@@ -34,13 +36,16 @@ class Signal:
 class Classifier:
     """Answers a fixed set of yes/no questions about a text, given the line it responds to."""
 
-    def __init__(self, about: str, signals: tuple[Signal, ...], model: str, timeout: float = 8.0) -> None:
+    def __init__(
+        self, about: str, signals: tuple[Signal, ...], model: str, timeout: float = 8.0, provider: str = "openai"
+    ) -> None:
         """`about` says what the text is ("a caller's turn in a phone call"); `timeout` bounds one model call, so
-        a hung request doesn't linger."""
+        a hung request doesn't linger; `provider` is "openai" or "anthropic" (see voicebot.models)."""
         self.signals = signals
         self.model = model
         self.timeout = timeout
-        self._client: AsyncOpenAI | None = None
+        self.provider = provider
+        self._client: AsyncOpenAI | AsyncAnthropic | None = None
         self._tasks: dict[tuple[str, str], asyncio.Task[Answers | None]] = {}
         questions = "\n".join(f'- "{s.name}": {s.question}' for s in signals)
         self.system = (
@@ -49,11 +54,11 @@ class Classifier:
         )
 
     @classmethod
-    def from_env(cls, about: str, signals: tuple[Signal, ...], model_var: str = "SIGNAL_MODEL") -> Classifier | None:
-        """A classifier on the model named in `model_var` (default: LLM_MODEL), on the OpenAI-compatible endpoint
-        from the environment; None when no model is configured (then every signal is "no answer")."""
-        model = os.environ.get(model_var) or os.environ.get("LLM_MODEL")
-        return cls(about, signals, model) if model else None
+    def from_env(cls, about: str, signals: tuple[Signal, ...]) -> Classifier | None:
+        """A classifier on the signal model (voicebot.models.signal_model) of the provider LLM_PROVIDER names;
+        None when there is no model (then every signal is "no answer")."""
+        model = signal_model()
+        return cls(about, signals, model, provider=llm_provider()) if model else None
 
     def asks(self, name: str) -> bool:
         return any(s.name == name for s in self.signals)
@@ -82,19 +87,11 @@ class Classifier:
             return None
 
     async def _classify(self, text: str, context: str) -> Answers | None:
-        if self._client is None:
-            self._client = AsyncOpenAI(max_retries=0, timeout=self.timeout)
         prompt = f"Responding to: {context}\nText: {text}" if context else f"Text: {text}"
         began = time.monotonic()
         for attempt in (1, 2):
             try:
-                response = await self._client.chat.completions.create(
-                    model=self.model,
-                    temperature=0,
-                    max_tokens=120,
-                    messages=[{"role": "system", "content": self.system}, {"role": "user", "content": prompt}],
-                )
-                answers = parse_answers(response.choices[0].message.content or "", self.signals)
+                answers = parse_answers(await self._ask(prompt), self.signals)
             except Exception as err:  # noqa: BLE001 - any failure is "no answer"; callers handle None
                 elapsed = time.monotonic() - began
                 # A fast failure (a dropped connection) is tried once more; a slow one (a timeout) would only answer
@@ -107,6 +104,30 @@ class Classifier:
             logger.info("signals {} in {:.1f}s for {!r}", answers, time.monotonic() - began, text)
             return answers
         return None
+
+    async def _ask(self, prompt: str) -> str:
+        """The model's reply to `prompt`, under the classifier's system prompt."""
+        if self.provider == "anthropic":
+            if self._client is None:
+                self._client = AsyncAnthropic(max_retries=0, timeout=self.timeout)
+            # No temperature (current Claude models refuse one); room in max_tokens for a model that still thinks
+            response = await self._client.messages.create(
+                model=self.model,
+                max_tokens=1024,
+                system=self.system,
+                messages=[{"role": "user", "content": prompt}],
+                **quick_claude(self.model),
+            )
+            return "".join(block.text for block in response.content if block.type == "text")
+        if self._client is None:
+            self._client = AsyncOpenAI(max_retries=0, timeout=self.timeout)
+        response = await self._client.chat.completions.create(
+            model=self.model,
+            temperature=0,
+            max_tokens=120,
+            messages=[{"role": "system", "content": self.system}, {"role": "user", "content": prompt}],
+        )
+        return response.choices[0].message.content or ""
 
 
 def parse_answers(reply: str, signals: tuple[Signal, ...]) -> Answers | None:

@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Voicemail</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='9' cy='16' r='6' fill='none' stroke='%234f46e5' stroke-width='3'/><circle cx='23' cy='16' r='6' fill='none' stroke='%234f46e5' stroke-width='3'/><path d='M9 22h14' stroke='%234f46e5' stroke-width='3'/></svg>" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body class="min-h-screen">
+    <header class="sticky top-0 z-10 border-b border-stone-200 bg-stone-100/85 backdrop-blur">
+      <div class="mx-auto flex max-w-7xl flex-wrap items-center gap-4 px-6 py-3">
+        <div class="flex items-center gap-3">
+          <svg class="size-8 text-agent" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true">
+            <circle cx="9" cy="16" r="6" /><circle cx="23" cy="16" r="6" /><path d="M9 22h14" />
+          </svg>
+          <div>
+            <h1 class="font-display text-lg font-semibold leading-tight">Voicemail</h1>
+            <p class="text-xs text-stone-500">AI-antwoordapparaat · LiveKit</p>
+          </div>
+        </div>
+
+        <span id="connection" class="ml-2 inline-flex items-center gap-2 rounded-full bg-stone-200 px-3 py-1 text-xs font-medium text-stone-600">
+          <span class="size-2 rounded-full bg-stone-400"></span><span>Niet verbonden</span>
+        </span>
+        <span id="timer" class="tabular hidden font-mono text-sm text-stone-600">00:00</span>
+
+        <div class="ml-auto flex items-center gap-2">
+          <label class="sr-only" for="mic-select">Microfoon</label>
+          <select id="mic-select" class="max-w-56 truncate rounded-full border border-stone-300 bg-white px-3 py-2 text-sm text-stone-700"></select>
+          <button id="mute" class="btn hidden border border-stone-300 bg-white text-stone-700 hover:bg-stone-50" title="Microfoon dempen (M)">
+            <span id="mute-label">Dempen</span>
+          </button>
+          <button id="call" class="btn bg-caller text-white shadow-sm hover:brightness-110 focus-visible:outline-caller">
+            <svg class="size-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>
+            <span id="call-label">Bellen</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="mx-auto grid max-w-7xl gap-6 px-6 py-6 lg:grid-cols-12">
+      <section class="flex flex-col gap-6 lg:col-span-8">
+        <!-- Voices: who is talking, live -->
+        <div class="card p-5">
+          <div class="flex items-center gap-5">
+            <div class="relative grid size-20 shrink-0 place-items-center" aria-hidden="true">
+              <span id="orb-halo" class="absolute inset-0 rounded-full bg-agent/20"></span>
+              <span id="orb" class="relative size-12 rounded-full bg-stone-300 shadow-inner transition-all duration-150"></span>
+            </div>
+            <div class="min-w-0 flex-1">
+              <p class="card-title">Voicemail</p>
+              <p id="agent-state" class="font-display text-2xl font-semibold text-stone-800">Klaar om te bellen</p>
+              <p id="agent-hint" class="text-sm text-stone-500">Start de LiveKit-server en de agent (<code class="rounded bg-stone-100 px-1">dev</code>), druk dan op Bellen.</p>
+            </div>
+          </div>
+          <div class="mt-5 grid gap-3 sm:grid-cols-2">
+            <figure class="rounded-xl bg-agent-soft p-3">
+              <figcaption class="mb-1 flex items-center justify-between text-xs font-semibold text-agent">
+                <span>Voicemail</span><span id="agent-level" class="tabular font-mono font-normal opacity-70">–</span>
+              </figcaption>
+              <canvas id="wave-agent" class="h-16 w-full"></canvas>
+            </figure>
+            <figure class="rounded-xl bg-caller-soft p-3">
+              <figcaption class="mb-1 flex items-center justify-between text-xs font-semibold text-caller">
+                <span>Beller (jij)</span><span id="caller-level" class="tabular font-mono font-normal opacity-70">–</span>
+              </figcaption>
+              <canvas id="wave-caller" class="h-16 w-full"></canvas>
+            </figure>
+          </div>
+        </div>
+
+        <!-- What was said -->
+        <div class="card flex min-h-[28rem] flex-1 flex-col">
+          <div class="flex items-center justify-between border-b border-stone-100 px-5 py-3">
+            <h2 class="card-title">Gesprek</h2>
+            <button id="export" class="text-xs font-medium text-stone-500 hover:text-stone-800 disabled:opacity-40" disabled>Transcript downloaden</button>
+          </div>
+          <ol id="transcript" class="flex max-h-[60vh] flex-1 flex-col gap-4 overflow-y-auto px-5 py-5" aria-live="polite">
+            <li id="transcript-empty" class="m-auto max-w-sm text-center text-sm text-stone-400">
+              Hier verschijnt wat er gezegd wordt, live, met bij elke beurt de waveform van de stem.
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <aside class="flex flex-col gap-6 lg:col-span-4">
+        <!-- What the agent has noted -->
+        <div class="card p-5">
+          <div class="flex items-center justify-between">
+            <h2 class="card-title">Vastgelegd</h2>
+            <span id="record-status" class="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-500">Nog niets</span>
+          </div>
+          <ol id="steps" class="mt-4 grid grid-cols-4 gap-1 text-center text-[11px] font-medium text-stone-400"></ol>
+          <dl id="record" class="mt-5 space-y-3"></dl>
+          <div class="mt-4 flex flex-wrap gap-2" id="record-tags"></div>
+          <button id="copy" class="mt-4 hidden text-xs font-medium text-stone-500 hover:text-stone-800">Kopieer als JSON</button>
+        </div>
+
+        <!-- Call numbers -->
+        <div class="card p-5">
+          <h2 class="card-title">Reactietijd</h2>
+          <div class="mt-3 grid grid-cols-3 gap-3 text-center">
+            <div><p id="stat-turns" class="tabular font-display text-2xl font-semibold">0</p><p class="text-xs text-stone-500">beurten</p></div>
+            <div><p id="stat-avg" class="tabular font-display text-2xl font-semibold">–</p><p class="text-xs text-stone-500">gemiddeld</p></div>
+            <div><p id="stat-max" class="tabular font-display text-2xl font-semibold">–</p><p class="text-xs text-stone-500">langste</p></div>
+          </div>
+          <div id="latency-bars" class="mt-4 flex h-16 items-end gap-1" aria-label="Reactietijd per beurt"></div>
+          <p class="mt-2 text-xs text-stone-400">Van denken tot het eerste geluid van de voicemail, per beurt.</p>
+        </div>
+
+        <!-- Saved messages -->
+        <div class="card flex flex-col p-5">
+          <div class="flex items-center justify-between">
+            <h2 class="card-title">Berichten</h2>
+            <button id="refresh" class="text-xs font-medium text-stone-500 hover:text-stone-800">Vernieuwen</button>
+          </div>
+          <ul id="inbox" class="mt-3 max-h-96 space-y-2 overflow-y-auto"></ul>
+        </div>
+      </aside>
+    </main>
+
+    <div id="toast" class="pointer-events-none fixed bottom-6 left-1/2 -translate-x-1/2 rounded-full bg-stone-900 px-4 py-2 text-sm text-white opacity-0 transition-opacity"></div>
+  </body>
+</html>

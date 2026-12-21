@@ -2,7 +2,7 @@
 message, saving a noted message. The conversation and the tools are in agent.py."""
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from livekit.agents import AgentSession, StopResponse, ToolError, llm
 from livekit.agents.voice import SpeechHandle
@@ -40,6 +40,18 @@ class VoicemailCall(VoiceAgent):
         # that point
         self.turns_at_note = 0
         self.silence_nudges = 0  # times asked "bent u er nog?" since the caller last spoke
+        # Told what the call has noted so far, on every change (the worker shows it to a UI); None: nobody listens
+        self.on_update: Callable[[dict[str, object]], None] | None = None
+        self.status = "bezig"  # bezig -> genoteerd -> opgeslagen | onvolledig
+        self.record: dict[str, object] = {}
+
+    def publish(self, status: str | None = None, record: Mapping[str, object] | None = None) -> None:
+        """Pass the call's state to on_update: status, form of address and the noted (or saved) fields."""
+        self.status = status or self.status
+        if record is not None:
+            self.record = dict(record)
+        if self.on_update is not None:
+            self.on_update({"status": self.status, "aanspreekvorm": self.register, **self.record})
 
     def phrase(self, key: str) -> str:
         """A fixed sentence in the current form of address."""
@@ -58,6 +70,7 @@ class VoicemailCall(VoiceAgent):
             if self.signal_for("informal", text, context):
                 self.register = "je"
                 logger.info("aanspreekvorm: je (beller: {!r})", text)
+                self.publish()
                 return
 
     def _transcript(self) -> list[str]:
@@ -69,6 +82,7 @@ class VoicemailCall(VoiceAgent):
         if isinstance(naam := fields.get("naam"), str):
             fields = {**fields, "naam": self.lang.names.tidy(naam)}
         store.append(fields, self._transcript() if transcript is None else transcript)
+        self.publish("onvolledig" if fields.get("onvolledig") else "opgeslagen", fields)
 
     async def end_incomplete(
         self, session: AgentSession, fields: Mapping[str, object], goodbye: str, transcript: list[str] | None = None
